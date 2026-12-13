@@ -1,7 +1,7 @@
 # Règles de création des diagrammes (boards Excalidraw)
 
 S'applique à tout diagramme qui explique du code (étape, macro, script) dans n'importe quel projet.
-Version 1, 2026-10-19.
+Version 2, 2026-12-13 (§ 11 Évolutions prévues).
 
 ## 1. Principes
 
@@ -124,3 +124,22 @@ Chaque bloc issu d'un endroit précis du code porte :
 - Changement de mise en page d'un board jamais retouché à la main : supprimer le `.excalidraw` puis relancer (la fusion garderait l'ancienne position des blocs).
 - Icônes : `icons/*.svg`, générées par `make_icons.py`. Répertoire validé (2026-10-19) : classeur, feuille, colonne, lire, ecrire, comparer, recherche, transformer, decision, alerte, boucle, non_enregistre, fichier_externe, supprimer, copier. En SVG, Excalidraw les inverse en thème sombre comme les formes : les dessiner avec les couleurs du thème clair.
 - Pas d'export `.svg` / `.png` (décision 2026-10-19) : le `.excalidraw` est le seul livrable.
+
+## 11. Évolutions prévues
+
+Ce qui reste à décider, à vérifier ou à faire sur l'étape est montré sur son board, pas seulement dans un fichier à part.
+
+- Cadre « Évolutions prévues » sous le flux, sur toute la largeur du board (légende comprise). Sans évolution : texte gris « Aucune évolution prévue. ».
+- Une carte par évolution, numérotée E1, E2… dans l'ordre du script : `Statut · En`, titre, explication, puis `Source : <document, section>`. Lien vers le code (étiquette code, `link`, `customData.source`) si l'évolution touche un endroit précis.
+- Statuts (rectangle à contour pointillé) :
+
+| Statut | Fond | Contour | Sens |
+|---|---|---|---|
+| À décider | `#fff9db` | `#f08c00` | question à trancher avec le métier ; l'hypothèse appliquée est dite |
+| À vérifier | `#f1f3f5` | `#495057` | appliqué, reste à vérifier sur de vraies données |
+| Prévu | `#e7f5ff` | `#1971c2` | décidé, pas encore fait |
+
+- Badge `En` (même couleur que la carte) à cheval sur le coin haut droit du bloc concerné, groupé avec lui.
+- La légende ajoute les trois statuts et « E1 sur un bloc = évolution n° 1 » dès qu'il y a une carte.
+- Une évolution faite ou tranchée est retirée du script (le rapport de fusion la liste dans « retirés »).
+- Kit : `b.planned(id, statut, titre, texte, source=..., related=<id du bloc>, src="fichier.py:ligne", code="nom")`, statut parmi `a_decider`, `a_verifier`, `prevu`.
