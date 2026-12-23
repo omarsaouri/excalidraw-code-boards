@@ -1,7 +1,7 @@
 # Règles de création des diagrammes (boards Excalidraw)
 
 S'applique à tout diagramme qui explique du code (étape, macro, script) dans n'importe quel projet.
-Version 2, 2026-12-13 (§ 11 Évolutions prévues).
+Version 3, 2026-12-23 (§ 8 liens GitHub, sans chemin local).
 
 ## 1. Principes
 
@@ -106,7 +106,7 @@ Ne dessiner que les issues que le code peut réellement produire.
 
 Chaque bloc issu d'un endroit précis du code porte :
 - dans son étiquette code : `fichier.py:ligne` ;
-- dans `link` : `vscode://file/<chemin absolu>:<ligne>` ;
+- dans `link` : `https://github.com/<compte>/<dépôt>/blob/<branche>/<chemin>#L<ligne>`, calculé par le kit. Jamais de chemin absolu (`vscode://file/C:/Users/...`) : il contient le login et part dans git ;
 - dans `customData.source` : `fichier.py:ligne` (chemin relatif au projet).
 
 ## 9. Fichiers, régénération et modifications manuelles
