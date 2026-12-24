@@ -14,10 +14,14 @@ Positions : colonnes de gauche à droite, blocs empilés verticalement dans chaq
 
 import base64
 import json
+import posixpath
 import random
+import re
+import subprocess
 import textwrap
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 KIT = Path(__file__).parent
 ICONS = KIT / "icons"
@@ -123,6 +127,7 @@ class Board:
         self.root = Path(project_root) if project_root else None
         self.columns, self.blocks, self.arrows, self.frames, self.plans = [], {}, [], [], []
         self.prefix = None
+        self._base_url = None
 
     def column(self, title=None):
         c = Column(self, title)
@@ -188,9 +193,23 @@ class Board:
         if not src:
             return None
         path, _, line = src.rpartition(":")
-        if self.root:
-            return f"vscode://file/{(self.root / path).as_posix()}:{line}"
-        return None
+        base = self._github_base()
+        return f"{base}{quote(posixpath.normpath(self._prefix + path))}#L{line}" if base else None
+
+    def _github_base(self):
+        """Adresse GitHub du projet, sans chemin local (il contiendrait le login). None hors d'un dépôt GitHub."""
+        if self._base_url is None:
+            self._base_url, self._prefix = "", ""
+            if self.root:
+                def git(*args):
+                    r = subprocess.run(["git", "-C", str(self.root), *args], capture_output=True, text=True, encoding="utf-8")
+                    return r.stdout.strip() if r.returncode == 0 else ""
+                depot = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", git("remote", "get-url", "origin"))
+                if depot:
+                    branche = git("symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/") or "main"
+                    self._base_url = f"https://github.com/{depot[1]}/blob/{branche}/"
+                    self._prefix = git("rev-parse", "--show-prefix")
+        return self._base_url
 
     def _emit_block(self, b):
         st = STYLES.get(b.kind, {})
