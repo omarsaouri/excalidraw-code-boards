@@ -1,7 +1,7 @@
 # Règles de création des diagrammes (boards Excalidraw)
 
 S'applique à tout diagramme qui explique du code (étape, macro, script) dans n'importe quel projet.
-Version 1, 2026-10-19.
+Version 2, 2026-10-23 (ajout du § 11, évolutions prévues).
 
 ## 1. Principes
 
@@ -123,4 +123,16 @@ Chaque bloc issu d'un endroit précis du code porte :
 - Un script source par board, versionné à côté : `<projet>/docs/diagrams/_src/<nom>.py`. Le relancer met à jour le board (fusion § 9) et affiche le rapport ajoutés / modifiés / retirés.
 - Changement de mise en page d'un board jamais retouché à la main : supprimer le `.excalidraw` puis relancer (la fusion garderait l'ancienne position des blocs).
 - Icônes : `icons/*.svg`, générées par `make_icons.py`. Répertoire validé (2026-10-19) : classeur, feuille, colonne, lire, ecrire, comparer, recherche, transformer, decision, alerte, boucle, non_enregistre, fichier_externe, supprimer, copier. En SVG, Excalidraw les inverse en thème sombre comme les formes : les dessiner avec les couleurs du thème clair.
-- Pas d'export `.svg` / `.png` (décision 2026-10-19) : le `.excalidraw` est le seul livrable.
+- Pas d'export `.svg` / `.png` (décision 2026-10-19) : le `.excalidraw` est le seul livrable (et le `.md` de synthèse du § 11).
+
+## 11. Évolutions prévues
+
+Tout board porte, sous le flux principal, une frame « Évolutions prévues » : les changements et nouveautés pas encore faits. Elle est toujours présente ; vide, elle affiche « Aucune évolution prévue. ».
+
+- **Où** : une évolution qui touche une étape (ou macro) va sur le board de cette étape. Une évolution générale (appli, UI / UX, installation, distribution, plusieurs étapes à la fois, validation d'ensemble) va sur le board général du dépôt : `docs/diagrams/evolutions_generales.excalidraw` (« Tableau de bord des évolutions »), qui porte aussi la synthèse par board.
+- **Carte** (`Board.planned(...)`) : statut + numéro (E1, E2...), titre, description courte en français métier, source (question, document, décision datée). Le code concerné va sur l'étiquette code de la carte (`src`), un lien externe éventuel dans `url` (carte cliquable).
+- **Statuts** (couleur de la carte, contour pointillé) : `prevu` Prévu (décidé, pas fait) ; `desactive` Code prêt, désactivé (derrière un drapeau) ; `a_decider` À décider ; `bug` Bug ouvert ; `a_verifier` À vérifier (fait mais pas validé en conditions réelles, mesure à refaire).
+- **Badge** : si la carte concerne un bloc précis (`related=`), un badge E1 est posé sur ce bloc et groupé avec lui.
+- **Contenu sourcé uniquement** : TODO du code, question ouverte, décision « non appliquée » ou « désactivée » d'un document du projet. Rien d'inventé ; une évolution faite est retirée de son script (elle sort du board au prochain lancement).
+- **Régénération** : la section et les badges sont recalculés à chaque lancement (position comprise) : ne pas les retoucher à la main.
+- **Synthèse `.md`** : `EVOLUTIONS_PREVUES.md` à la racine du dépôt, généré à partir des boards par `python ~/.claude/diagram-kit/excalidraw_kit.py index <racine>` (le script du board général le relance). Jamais édité à la main. Pour retrouver vite ce qui est prévu, lire ce fichier d'abord.
