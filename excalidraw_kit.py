@@ -14,8 +14,10 @@ Positions : colonnes de gauche à droite, blocs empilés verticalement dans chaq
 
 import base64
 import json
+import posixpath
 import random
-import sys
+import re
+import subprocess
 import textwrap
 import time
 from datetime import date
@@ -42,15 +44,12 @@ STYLES = {
     "stop": dict(bg="#ffd8a8", stroke="#e8590c", shape="ellipse", label="Issue : arrêt volontaire"),
     "warning": dict(bg="#ffec99", stroke="#f08c00", shape="ellipse", icon="alerte", label="Issue : avertissements"),
 }
-# Évolutions prévues (RULES.md § 11) : cartes pastel à contour pointillé, une couleur par statut
+# Évolutions prévues (RULES.md § 11) : statut -> libellé, fond, contour
 PLANNED = {
-    "prevu": dict(bg="#e7f5ff", stroke="#1971c2", label="Prévu"),
-    "desactive": dict(bg="#f3f0ff", stroke="#6741d9", label="Code prêt, désactivé"),
-    "a_decider": dict(bg="#fff9db", stroke="#f08c00", label="À décider"),
-    "bug": dict(bg="#fff5f5", stroke="#e03131", label="Bug ouvert"),
-    "a_verifier": dict(bg="#f1f3f5", stroke="#495057", label="À vérifier"),
+    "a_decider": ("À décider", "#fff9db", "#f08c00"),
+    "a_verifier": ("À vérifier", "#f1f3f5", "#495057"),
+    "prevu": ("Prévu", "#e7f5ff", "#1971c2"),
 }
-PLANNED_WRAP, PLANNED_MIN_W = 46, 440
 INK, CODE_COLOR, MUTED = "#1e1e1e", "#c2255c", "#868e96"
 TEXT_FONT, CODE_FONT = 5, 8          # Excalifont, Comic Shanns
 FS, CODE_FS, H_FS = 16, 14, 20
@@ -127,9 +126,9 @@ class Board:
     def __init__(self, title, subtitle, project_root=None, icon_px=ICON):
         self.title, self.subtitle = title, subtitle
         self.root = Path(project_root) if project_root else None
-        self.columns, self.blocks, self.arrows, self.frames = [], {}, [], []
-        self.planned_items = []
+        self.columns, self.blocks, self.arrows, self.frames, self.plans = [], {}, [], [], []
         self.prefix = None
+        self._base_url = None
 
     def column(self, title=None):
         c = Column(self, title)
@@ -142,15 +141,11 @@ class Board:
     def frame(self, id, name, block_ids, icon="boucle"):
         self.frames.append(dict(id=id, name=name, ids=block_ids, icon=icon))
 
-    def planned(self, id, status, title, text, source, related=None, url=None, src=None, code=None,
-                category=None):
-        """Évolution prévue (RULES.md § 11). status : clé de PLANNED. related : id du bloc concerné
-        (badge E1, E2... posé sur ce bloc). url : ticket (Notion...). src/code : endroit du code."""
-        if status not in PLANNED:
-            raise ValueError(f"statut inconnu {status!r} : {sorted(PLANNED)}")
-        self.planned_items.append(dict(id=id, status=status, title=title, text=text, source=source,
-                                       related=related, url=url, src=src, code=code, category=category,
-                                       num=f"E{len(self.planned_items) + 1}"))
+    def planned(self, id, status, title, text, source=None, related=None, src=None, code=None):
+        """Évolution prévue (RULES.md § 11) : carte numérotée En dans le cadre du bas, badge En sur `related`."""
+        assert status in PLANNED, status
+        self.plans.append(dict(id=id, status=status, title=title, text=text, source=source,
+                               related=related, src=src, code=code))
 
     # ------------------------------------------------------------ layout
     def _layout(self):
@@ -199,9 +194,23 @@ class Board:
         if not src:
             return None
         path, _, line = src.rpartition(":")
-        if self.root:
-            return f"vscode://file/{(self.root / path).as_posix()}:{line}"
-        return None
+        base = self._github_base()
+        return f"{base}{quote(posixpath.normpath(self._prefix + path))}#L{line}" if base else None
+
+    def _github_base(self):
+        """Adresse GitHub du projet, sans chemin local (il contiendrait le login). None hors d'un dépôt GitHub."""
+        if self._base_url is None:
+            self._base_url, self._prefix = "", ""
+            if self.root:
+                def git(*args):
+                    r = subprocess.run(["git", "-C", str(self.root), *args], capture_output=True, text=True, encoding="utf-8")
+                    return r.stdout.strip() if r.returncode == 0 else ""
+                depot = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", git("remote", "get-url", "origin"))
+                if depot:
+                    branche = git("symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/") or "main"
+                    self._base_url = f"https://github.com/{depot[1]}/blob/{branche}/"
+                    self._prefix = git("rev-parse", "--show-prefix")
+        return self._base_url
 
     def _emit_block(self, b):
         st = STYLES.get(b.kind, {})
@@ -373,19 +382,17 @@ class Board:
             if st.get("icon"):
                 self._icon(f"legend.{k}.icon", st["icon"], x + 14, ly + 6, 28, [])
             ly += 52
-        statuses = list(dict.fromkeys(p["status"] for p in self.planned_items))
-        for s in statuses:
-            st = PLANNED[s]
-            r = self._base(f"legend.planned.{s}", "rectangle", x + 50, ly, 210, 40, backgroundColor=st["bg"],
-                           strokeColor=st["stroke"], strokeStyle="dashed", roundness={"type": 3})
-            t = self._text(f"legend.planned.{s}.text", x + 58, ly + 8, f"Évolution : {st['label']}", size=14,
-                           container=r["id"], w=194, h=24, align="center", valign="middle")
-            r["boundElements"].append({"id": t["id"], "type": "text"})
+        if self.plans:
+            for status, (lab, bg, stroke) in PLANNED.items():
+                r = self._base(f"legend.planned.{status}", "rectangle", x + 50, ly, 210, 40, backgroundColor=bg,
+                               strokeColor=stroke, strokeStyle="dashed", roundness={"type": 3})
+                t = self._text(f"legend.planned.{status}.text", x + 58, ly + 8, f"Évolution : {lab}", size=14,
+                               container=r["id"], w=194, h=24, align="center", valign="middle")
+                r["boundElements"].append({"id": t["id"], "type": "text"})
+                ly += 52
+            self._text("legend.planned.badge", x + 20, ly,
+                       "E1 sur un bloc = évolution n° 1,\ndétaillée en bas du board", size=14)
             ly += 52
-        if statuses:
-            self._text("legend.planned.badge", x + 20, ly, "E1 sur un bloc = évolution n° 1,\ndétaillée en bas du board",
-                       size=14)
-            ly += 50
         for kind, lab in (("exec", "ordre d'exécution"), ("data", "flux de données (libellé = donnée)"),
                           ("note", "lien vers une note")):
             self._base(f"legend.arrow.{kind}", "arrow", x + 20, ly + 10, 70, 0, points=[[0, 0], [70, 0]],
@@ -489,8 +496,50 @@ class Board:
         top = min([b.y for b in self.blocks.values()] + [f["y"] for f in frames]) - 30
         for a in self.arrows:
             self._emit_arrow(a, top, bottom)
-        self._legend(max(self.width + COL_GAP, 0), 130)
-        self._emit_planned()
+        self._legend(self.width + COL_GAP, 130)
+        self._emit_planned(bottom)
+
+    def _emit_planned(self, bottom):
+        """Cadre « Évolutions prévues » sous le flux, sur toute la largeur du board (RULES.md § 11)."""
+        legend = next(e for e in self.els if e["id"] == "legend")
+        x1 = legend["x"] + legend["width"]
+        y0 = max(bottom, legend["y"] + legend["height"]) + 60
+        x, cy, h = 30, y0 + 60, 20
+        if not self.plans:
+            self._text("planned.none", x, cy, "Aucune évolution prévue.", color=MUTED, frameId="planned")
+        for n, p in enumerate(self.plans, 1):
+            lab, bg, stroke = PLANNED[p["status"]]
+            lines = [f"{lab} · E{n}", *textwrap.wrap(p["title"], 46), "", *textwrap.wrap(p["text"], 46)]
+            if p["source"]:
+                lines += ["", *textwrap.wrap(f"Source : {p['source']}", 55)]
+            s = "\n".join(lines)
+            tw, th = _measure(s, FS)
+            w, bh = max(tw + 2 * PAD, 440), th + 2 * PAD
+            pid, group = f"planned.{p['id']}", [f"g:planned.{p['id']}"]
+            r = self._base(pid, "rectangle", x, cy, w, bh, backgroundColor=bg, strokeColor=stroke,
+                           strokeStyle="dashed", roundness={"type": 3}, groupIds=group, frameId="planned",
+                           link=self._link(p["src"]), customData={"generatedBy": "claude", "source": p["src"]})
+            t = self._text(f"{pid}.text", x + PAD, cy + PAD, s, container=pid, w=w - 2 * PAD, h=bh - 2 * PAD,
+                           valign="middle", groupIds=group, frameId="planned")
+            r["boundElements"].append({"id": t["id"], "type": "text"})
+            card_h = bh
+            if p["code"] or p["src"]:
+                label = " ".join(v for v in (p["code"], p["src"]) if v)
+                self._text(f"{pid}.code", x, cy + bh + 6, label, size=CODE_FS, font=CODE_FONT, color=CODE_COLOR,
+                           groupIds=group, frameId="planned")
+                card_h += 6 + CODE_FS * 1.25
+            h = max(h, card_h)
+            x += w + 40
+            rel = self.blocks.get(p["related"]) if p["related"] else None
+            if rel:                          # badge En à cheval sur le coin haut droit du bloc concerné
+                bid, bgrp = f"badge.{p['id']}", [f"g:{rel.id}"]
+                br = self._base(bid, "rectangle", rel.x + rel.w - 56, rel.y - 14, 48, 28, backgroundColor=bg,
+                                strokeColor=stroke, strokeStyle="dashed", roundness={"type": 3}, groupIds=bgrp)
+                bt = self._text(f"{bid}.text", br["x"] + 4, br["y"] + 4, f"E{n}", size=14, container=bid,
+                                w=40, h=20, align="center", valign="middle", groupIds=bgrp)
+                br["boundElements"].append({"id": bt["id"], "type": "text"})
+        self._base("planned", "frame", 0, y0, x1, h + 100, name="Évolutions prévues",
+                   strokeColor="#495057", roughness=0)
 
     def save(self, path):
         """Écrit le board ; fusionne avec un fichier existant sans perdre les retouches manuelles."""

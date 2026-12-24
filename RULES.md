@@ -1,7 +1,7 @@
 # Règles de création des diagrammes (boards Excalidraw)
 
 S'applique à tout diagramme qui explique du code (étape, macro, script) dans n'importe quel projet.
-Version 2, 2026-10-23 (ajout du § 11, évolutions prévues).
+Version 3, 2026-12-23 (§ 8 liens GitHub, sans chemin local).
 
 ## 1. Principes
 
@@ -106,7 +106,7 @@ Ne dessiner que les issues que le code peut réellement produire.
 
 Chaque bloc issu d'un endroit précis du code porte :
 - dans son étiquette code : `fichier.py:ligne` ;
-- dans `link` : `vscode://file/<chemin absolu>:<ligne>` ;
+- dans `link` : `https://github.com/<compte>/<dépôt>/blob/<branche>/<chemin>#L<ligne>`, calculé par le kit. Jamais de chemin absolu (`vscode://file/C:/Users/...`) : il contient le login et part dans git ;
 - dans `customData.source` : `fichier.py:ligne` (chemin relatif au projet).
 
 ## 9. Fichiers, régénération et modifications manuelles
@@ -123,16 +123,23 @@ Chaque bloc issu d'un endroit précis du code porte :
 - Un script source par board, versionné à côté : `<projet>/docs/diagrams/_src/<nom>.py`. Le relancer met à jour le board (fusion § 9) et affiche le rapport ajoutés / modifiés / retirés.
 - Changement de mise en page d'un board jamais retouché à la main : supprimer le `.excalidraw` puis relancer (la fusion garderait l'ancienne position des blocs).
 - Icônes : `icons/*.svg`, générées par `make_icons.py`. Répertoire validé (2026-10-19) : classeur, feuille, colonne, lire, ecrire, comparer, recherche, transformer, decision, alerte, boucle, non_enregistre, fichier_externe, supprimer, copier. En SVG, Excalidraw les inverse en thème sombre comme les formes : les dessiner avec les couleurs du thème clair.
-- Pas d'export `.svg` / `.png` (décision 2026-10-19) : le `.excalidraw` est le seul livrable (et le `.md` de synthèse du § 11).
+- Pas d'export `.svg` / `.png` (décision 2026-10-19) : le `.excalidraw` est le seul livrable.
 
 ## 11. Évolutions prévues
 
-Tout board porte, sous le flux principal, une frame « Évolutions prévues » : les changements et nouveautés pas encore faits. Elle est toujours présente ; vide, elle affiche « Aucune évolution prévue. ».
+Ce qui reste à décider, à vérifier ou à faire sur l'étape est montré sur son board, pas seulement dans un fichier à part.
 
-- **Où** : une évolution qui touche une étape (ou macro) va sur le board de cette étape. Une évolution générale (appli, UI / UX, installation, distribution, plusieurs étapes à la fois, validation d'ensemble) va sur le board général du dépôt : `docs/diagrams/evolutions_generales.excalidraw` (« Tableau de bord des évolutions »), qui porte aussi la synthèse par board.
-- **Carte** (`Board.planned(...)`) : statut + numéro (E1, E2...), titre, description courte en français métier, source (question, document, décision datée). Le code concerné va sur l'étiquette code de la carte (`src`), un lien externe éventuel dans `url` (carte cliquable).
-- **Statuts** (couleur de la carte, contour pointillé) : `prevu` Prévu (décidé, pas fait) ; `desactive` Code prêt, désactivé (derrière un drapeau) ; `a_decider` À décider ; `bug` Bug ouvert ; `a_verifier` À vérifier (fait mais pas validé en conditions réelles, mesure à refaire).
-- **Badge** : si la carte concerne un bloc précis (`related=`), un badge E1 est posé sur ce bloc et groupé avec lui.
-- **Contenu sourcé uniquement** : TODO du code, question ouverte, décision « non appliquée » ou « désactivée » d'un document du projet. Rien d'inventé ; une évolution faite est retirée de son script (elle sort du board au prochain lancement).
-- **Régénération** : la section et les badges sont recalculés à chaque lancement (position comprise) : ne pas les retoucher à la main.
-- **Synthèse `.md`** : `EVOLUTIONS_PREVUES.md` à la racine du dépôt, généré à partir des boards par `python ~/.claude/diagram-kit/excalidraw_kit.py index <racine>` (le script du board général le relance). Jamais édité à la main. Pour retrouver vite ce qui est prévu, lire ce fichier d'abord.
+- Cadre « Évolutions prévues » sous le flux, sur toute la largeur du board (légende comprise). Sans évolution : texte gris « Aucune évolution prévue. ».
+- Une carte par évolution, numérotée E1, E2… dans l'ordre du script : `Statut · En`, titre, explication, puis `Source : <document, section>`. Lien vers le code (étiquette code, `link`, `customData.source`) si l'évolution touche un endroit précis.
+- Statuts (rectangle à contour pointillé) :
+
+| Statut | Fond | Contour | Sens |
+|---|---|---|---|
+| À décider | `#fff9db` | `#f08c00` | question à trancher avec le métier ; l'hypothèse appliquée est dite |
+| À vérifier | `#f1f3f5` | `#495057` | appliqué, reste à vérifier sur de vraies données |
+| Prévu | `#e7f5ff` | `#1971c2` | décidé, pas encore fait |
+
+- Badge `En` (même couleur que la carte) à cheval sur le coin haut droit du bloc concerné, groupé avec lui.
+- La légende ajoute les trois statuts et « E1 sur un bloc = évolution n° 1 » dès qu'il y a une carte.
+- Une évolution faite ou tranchée est retirée du script (le rapport de fusion la liste dans « retirés »).
+- Kit : `b.planned(id, statut, titre, texte, source=..., related=<id du bloc>, src="fichier.py:ligne", code="nom")`, statut parmi `a_decider`, `a_verifier`, `prevu`.
