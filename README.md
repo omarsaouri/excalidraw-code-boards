@@ -42,6 +42,23 @@ print(b.save(Path(__file__).parents[1] / "import.excalidraw"))
 
 Relancer le script met le board à jour : les éléments ajoutés ou déplacés à la main sont conservés.
 
+## Évolutions prévues (RULES.md § 11)
+
+Chaque board a une frame « Évolutions prévues » sous le flux (vide : « Aucune évolution prévue. »). On y ajoute une carte par changement pas encore fait :
+
+```python
+b.planned("libelle-vide", "prevu", "Ignorer les libellés vides",
+          "Une source dont la valeur est vide passe à la source suivante.",
+          source="décision du 20/10/2026", related="lk.libelle",
+          src="import.py:20")
+```
+
+Statuts : `prevu`, `desactive`, `a_decider`, `bug`, `a_verifier`. Les évolutions générales (appli, UI, distribution) vont sur `docs/diagrams/evolutions_generales.excalidraw` à la racine du dépôt. Synthèse de tout le dépôt, générée à partir des boards :
+
+```
+python ~/.claude/diagram-kit/excalidraw_kit.py index <racine_du_depot>   # -> EVOLUTIONS_PREVUES.md
+```
+
 Ouvrir le `.excalidraw` dans VS Code (extension `pomdtr.excalidraw-editor`) ou par glisser-déposer sur excalidraw.com. Le board est en thème sombre.
 
 ## Avec Claude Code

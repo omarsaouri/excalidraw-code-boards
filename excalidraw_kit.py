@@ -20,6 +20,7 @@ import re
 import subprocess
 import textwrap
 import time
+from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
@@ -410,6 +411,73 @@ class Board:
             if e["id"].startswith("legend.") and e["type"] != "frame":
                 e["frameId"] = "legend"
 
+    # ------------------------------------------------------------ évolutions prévues (§ 11)
+    @staticmethod
+    def _wrap(s):
+        return "\n".join("\n".join(textwrap.wrap(line, PLANNED_WRAP)) or "" for line in s.split("\n"))
+
+    def _planned_text(self, p):
+        return (f"{PLANNED[p['status']]['label']} · {p['num']}\n{self._wrap(p['title'])}\n\n"
+                f"{self._wrap(p['text'])}\n\nSource : {self._wrap(p['source'])}")
+
+    def _emit_planned(self):
+        """Frame(s) « Évolutions prévues » sous tout le reste, toujours présente(s) ; badges sur les blocs."""
+        y = max(e["y"] + e["height"] for e in self.els) + 120
+        max_x = max(max(e["x"] + e["width"] for e in self.els), 1400)
+        cats = list(dict.fromkeys(p["category"] for p in self.planned_items)) or [None]
+        for ci, cat in enumerate(cats):
+            fid = "planned" if ci == 0 and cat is None else f"planned.cat.{ci}"
+            name = "Évolutions prévues" + (f" : {cat}" if cat else "")
+            items = [p for p in self.planned_items if p["category"] == cat]
+            x, row_y, row_h, ids = 30, y + 60, 0, []
+            if not items:
+                ids.append(self._text("planned.none", x, row_y, "Aucune évolution prévue.", color=MUTED)["id"])
+                row_h = 30
+            for p in items:
+                st, text = PLANNED[p["status"]], self._planned_text(p)
+                tw, th = _measure(text, FS)
+                w, h = max(tw + 2 * PAD, PLANNED_MIN_W), th + 2 * PAD
+                code = " ".join(v for v in (p["code"], p["src"]) if v)
+                code_h = _measure(code, CODE_FS, CODE_FONT)[1] + 6 if code else 0
+                if x > 30 and x + w > max_x:
+                    x, row_y, row_h = 30, row_y + row_h + 40, 0
+                eid, group = f"planned.{p['id']}", [f"g:planned.{p['id']}"]
+                r = self._base(eid, "rectangle", x, row_y, w, h, backgroundColor=st["bg"], strokeColor=st["stroke"],
+                               strokeStyle="dashed", roundness={"type": 3}, groupIds=group,
+                               link=p["url"] or self._link(p["src"]),
+                               customData={"generatedBy": "claude", "source": p["src"],
+                                           "planned": {k: p[k] for k in ("num", "status", "title", "text", "source",
+                                                                          "url", "src", "category", "related")}})
+                t = self._text(f"{eid}.text", x + PAD, row_y + PAD, text, container=r["id"], w=w - 2 * PAD,
+                               h=h - 2 * PAD, valign="middle", groupIds=group)
+                r["boundElements"].append({"id": t["id"], "type": "text"})
+                ids += [eid, t["id"]]
+                if code:
+                    ids.append(self._text(f"{eid}.code", x, row_y + h + 6, code, size=CODE_FS, font=CODE_FONT,
+                                          color=CODE_COLOR, groupIds=group)["id"])
+                x += w + 40
+                row_h = max(row_h, h + code_h)
+            fr = self._base(fid, "frame", 0, y, max_x, row_y + row_h + 40 - y, name=name, strokeColor="#495057",
+                            roughness=0)
+            for e in self.els:
+                if e["id"] in ids:
+                    e["frameId"] = fr["id"]
+            y = row_y + row_h + 100
+        per_block = {}
+        for p in self.planned_items:
+            b = self.blocks.get(p["related"]) if p["related"] else None
+            if not b:
+                continue
+            k = per_block.setdefault(b.id, 0)
+            per_block[b.id] += 1
+            st, bx, by = PLANNED[p["status"]], b.x + b.w - 56 - k * 52, b.y - 14
+            r = self._base(f"badge.{p['id']}", "rectangle", bx, by, 48, 28, backgroundColor=st["bg"],
+                           strokeColor=st["stroke"], strokeStyle="dashed", roundness={"type": 3},
+                           groupIds=[f"g:{b.id}"])
+            t = self._text(f"badge.{p['id']}.text", bx + 4, by + 4, p["num"], size=14, container=r["id"], w=40, h=20,
+                           align="center", valign="middle", groupIds=[f"g:{b.id}"])
+            r["boundElements"].append({"id": t["id"], "type": "text"})
+
     # ------------------------------------------------------------ sortie
     def _build(self):
         self._layout()
@@ -496,9 +564,10 @@ class Board:
                 if o.get("isDeleted"):
                     merged.append(o)
                     continue
-                # garder la géométrie posée par l'utilisateur, mettre à jour le contenu
+                # garder la géométrie posée par l'utilisateur, mettre à jour le contenu ; la section
+                # « Évolutions prévues » et ses badges sont toujours recalculés (RULES.md § 11)
                 for k in ("x", "y", "width", "height", "points", "groupIds", "frameId"):
-                    if k in o:
+                    if k in o and not e["id"].startswith(("planned", "badge.")):
                         e[k] = o[k]
                 if any(e.get(k) != o.get(k) for k in ("text", "link", "backgroundColor", "strokeColor")):
                     report["modifiés"].append(e["id"])
@@ -526,3 +595,102 @@ class Board:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         return report
+
+
+# ---------------------------------------------------------------- index des évolutions prévues (§ 11)
+STATUS_ORDER = list(PLANNED)
+
+
+def planned_items(repo_root):
+    """Toutes les cartes « Évolutions prévues » des boards du dépôt (lues dans les .excalidraw)."""
+    root = Path(repo_root)
+    out = []
+    # docs/diagrams à la racine et jusqu'à 2 niveaux de sous-projets (pas de « ** » : trop lent sur
+    # un dossier synchronisé OneDrive avec un venv)
+    files = [f for pat in ("docs/diagrams/*.excalidraw", "*/docs/diagrams/*.excalidraw",
+                           "*/*/docs/diagrams/*.excalidraw") for f in root.glob(pat)]
+    for f in sorted(files, key=lambda p: (len(p.relative_to(root).parts) > 3, p.as_posix().lower())):
+        els = json.loads(f.read_text(encoding="utf-8"))["elements"]
+        title = next((e.get("text", "") for e in els if e["id"] == "title"), f.stem)
+        rel = f.relative_to(root)
+        project = rel.parts[0] if rel.parts[0] != "docs" else "(général)"
+        found = False
+        for e in els:
+            p = (e.get("customData") or {}).get("planned")
+            if p and not e.get("isDeleted"):
+                found = True
+                out.append(dict(p, board=rel.as_posix(), board_title=title, project=project))
+        if not found:
+            out.append(dict(board=rel.as_posix(), board_title=title, project=project, num=None))
+    return out
+
+
+def _md_link(text, target):
+    return f"[{text}]({target if target.startswith(('http://', 'https://')) else quote(target)})"
+
+
+def _md_cell(s):
+    return " ".join(str(s).split()).replace("|", r"\|")
+
+
+def write_planned_index(repo_root, out_md):
+    """Écrit le .md de synthèse (à la racine du dépôt) à partir des boards. Ne pas éditer le .md à la main."""
+    root = Path(repo_root)
+    items = planned_items(root)
+    boards = {}
+    for it in items:
+        boards.setdefault(it["board"], {"title": it["board_title"], "project": it["project"], "items": []})
+        if it.get("num"):
+            boards[it["board"]]["items"].append(it)
+    labels = [PLANNED[s]["label"] for s in STATUS_ORDER]
+    lines = [
+        "# Évolutions prévues",
+        "",
+        f"> Généré le {date.today():%d/%m/%Y} par `python ~/.claude/diagram-kit/excalidraw_kit.py index` "
+        "à partir des cartes « Évolutions prévues » des boards Excalidraw. Ne pas éditer à la main : "
+        "modifier le script `_src` du board concerné, le relancer, puis relancer l'index.",
+        "",
+        "## Synthèse",
+        "",
+        "| Board | " + " | ".join(labels) + " | Total |",
+        "|---|" + "---:|" * (len(labels) + 1),
+    ]
+    totals = [0] * len(labels)
+    for path, b in boards.items():
+        counts = [sum(1 for it in b["items"] if it["status"] == s) for s in STATUS_ORDER]
+        totals = [a + c for a, c in zip(totals, counts)]
+        lines.append(f"| {b['project']} : {_md_link(b['title'], path)} | "
+                     + " | ".join(str(c or "") for c in counts) + f" | {sum(counts) or ''} |")
+    lines.append("| **Total** | " + " | ".join(f"**{c}**" for c in totals) + f" | **{sum(totals)}** |")
+    project = None
+    for path, b in boards.items():
+        if not b["items"]:
+            continue
+        if b["project"] != project:
+            project = b["project"]
+            lines += ["", f"## {project}"]
+        lines += ["", f"### {_md_link(b['title'], path)}", "",
+                  "| # | Statut | Évolution | Description | Source |", "|---|---|---|---|---|"]
+        for it in sorted(b["items"], key=lambda i: int(i["num"][1:])):
+            src = _md_cell(it["source"])
+            if it.get("url"):
+                src += " · " + _md_link("ticket", it["url"])
+            if it.get("src"):
+                file, _, line = it["src"].rpartition(":")
+                base = Path(path).parents[2].as_posix() if len(Path(path).parts) > 3 else ""
+                target = f"{base}/{file}" if base else file
+                src += f" · [{it['src']}]({quote(target)}#L{line})"
+            cat = f" ({it['category']})" if it.get("category") else ""
+            lines.append(f"| {it['num']} | {PLANNED[it['status']]['label']} | {_md_cell(it['title'])}{cat} | "
+                         f"{_md_cell(it['text'])} | {src} |")
+    Path(out_md).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out_md
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "index":
+        repo = Path(sys.argv[2]) if len(sys.argv) > 2 else Path.cwd()
+        out = Path(sys.argv[3]) if len(sys.argv) > 3 else repo / "EVOLUTIONS_PREVUES.md"
+        print(write_planned_index(repo, out))
+    else:
+        print("usage : python excalidraw_kit.py index [racine_du_depot] [sortie.md]")
